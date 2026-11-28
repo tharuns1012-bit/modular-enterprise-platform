@@ -21,7 +21,7 @@ Optional overrides: copy `.env.example` to `.env` (JWT secret, port, PayU keys; 
 # 1. Backend
 cd backend
 npm install
-# edit .env -> set DATABASE_URL (your postgres password); create the DB "enterprise_platform" if missing
+copy .env.example .env          # then set DATABASE_URL to your PostgreSQL (create DB "enterprise_platform")
 npx prisma migrate deploy
 npm run db:seed
 npm run build; npm start          # API on http://localhost:4000/api  (or: npm run start:dev)
