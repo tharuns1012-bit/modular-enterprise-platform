@@ -1,0 +1,16 @@
+// Container start-up: seed the demo accounts ONLY on a brand-new, empty database.
+// The seed wipes every table, so it must never run against a database that already has users.
+import { createRequire } from 'node:module';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
+const users = await prisma.user.count();
+await prisma.$disconnect();
+
+if (users > 0) {
+  console.log(`Database already has ${users} users: not seeding.`);
+} else {
+  console.log('Empty database: seeding demo accounts...');
+  const require = createRequire(import.meta.url);
+  await require('../dist-seed/seed.js').done; // compiled prisma/seed.ts (runs on load)
+}

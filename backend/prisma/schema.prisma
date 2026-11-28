@@ -1,0 +1,360 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ENTERPRISE
+  SELLER
+  BUYER
+}
+
+enum ActiveStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// Self sign-ups start PENDING until a Super Admin approves (ACTIVE) or rejects them.
+enum EnterpriseStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  REJECTED
+}
+
+enum CustomerStatus {
+  LEAD
+  ACTIVE
+  INACTIVE
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  COMPLETED
+  CANCELLED
+  RETURNED // a completed order the seller took back (refunded if it was paid)
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum OrderEventType {
+  CREATED
+  STATUS_CHANGED
+  PAYMENT_PAID
+  PAYMENT_FAILED
+  PAYMENT_REFUNDED
+  RETURN_REQUESTED
+  RETURN_APPROVED
+  RETURN_REJECTED
+}
+
+enum NotificationType {
+  ORDER_PLACED
+  ORDER_STATUS
+  ORDER_CANCELLED
+  PAYMENT_RECEIVED
+  LOW_STOCK
+  RETURN_REQUESTED
+  RETURN_RESOLVED
+  REVIEW_RECEIVED
+  ENTERPRISE_SIGNUP
+}
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum PaymentMethod {
+  PAYU
+  MOCK
+}
+
+model Enterprise {
+  id        String       @id @default(uuid())
+  name      String
+  email     String       @unique
+  phone     String?
+  address   String?
+  status    EnterpriseStatus @default(ACTIVE)
+  /// Set when a self-registered enterprise is approved or rejected by a Super Admin.
+  reviewedAt      DateTime?
+  rejectionReason String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  users    User[]
+  sellers  Seller[]
+  buyers   Buyer[]
+  products Product[]
+  orders   Order[]
+  notes    CustomerNote[]
+}
+
+// One login table for every role; Seller/Buyer hold role-specific profile data.
+model User {
+  id           String      @id @default(uuid())
+  name         String
+  email        String      @unique
+  passwordHash String
+  role         Role
+  isActive     Boolean     @default(true)
+  enterpriseId String?
+  enterprise   Enterprise? @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  seller   Seller?
+  buyer    Buyer?
+  notes    CustomerNote[]
+  sessions    Session[]
+  orderEvents   OrderEvent[]
+  notifications Notification[]
+  returnsRequested ReturnRequest[] @relation("ReturnRequester")
+  returnsResolved  ReturnRequest[] @relation("ReturnResolver")
+}
+
+model Seller {
+  id           String       @id @default(uuid())
+  userId       String       @unique
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enterpriseId String
+  enterprise   Enterprise   @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  phone        String?
+  status       ActiveStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  products Product[]
+  orders   Order[]
+}
+
+// A Buyer is also the enterprise's CRM customer (no duplicate Customer table).
+model Buyer {
+  id           String         @id @default(uuid())
+  userId       String         @unique
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enterpriseId String
+  enterprise   Enterprise     @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  phone        String?
+  address      String?
+  status       CustomerStatus @default(ACTIVE)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  orders  Order[]
+  notes   CustomerNote[]
+  reviews Review[]
+}
+
+model Product {
+  id           String       @id @default(uuid())
+  name         String
+  description  String?
+  category     String
+  price        Decimal      @db.Decimal(12, 2)
+  stock        Int          @default(0)
+  /// Alert the seller when stock falls to this level or below.
+  lowStockThreshold Int     @default(5)
+  status       ActiveStatus @default(ACTIVE)
+  sellerId     String
+  seller       Seller       @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  enterpriseId String
+  enterprise   Enterprise   @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  orderItems OrderItem[]
+  reviews    Review[]
+
+  @@index([enterpriseId])
+  @@index([sellerId])
+}
+
+model Order {
+  id           String      @id @default(uuid())
+  buyerId      String
+  buyer        Buyer       @relation(fields: [buyerId], references: [id], onDelete: NoAction)
+  sellerId     String
+  seller       Seller      @relation(fields: [sellerId], references: [id], onDelete: NoAction)
+  enterpriseId String
+  enterprise   Enterprise  @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  totalAmount  Decimal     @db.Decimal(12, 2)
+  status       OrderStatus @default(PENDING)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  items   OrderItem[]
+  payment Payment?
+  events  OrderEvent[]
+  returnRequest ReturnRequest?
+
+  @@index([enterpriseId])
+  @@index([sellerId])
+  @@index([buyerId])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: NoAction)
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  subtotal  Decimal @db.Decimal(12, 2)
+  review    Review?
+}
+
+model Payment {
+  id            String         @id @default(uuid())
+  orderId       String         @unique
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount        Decimal        @db.Decimal(12, 2)
+  status        PaymentStatus  @default(PENDING)
+  method        PaymentMethod?
+  transactionId String?        @unique
+  gatewayRef    String?
+  paidAt        DateTime?
+  /// INV-YYYY-NNNNNN, assigned from the invoice_number_seq sequence when the payment succeeds.
+  invoiceNumber String?        @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model CustomerNote {
+  id           String     @id @default(uuid())
+  buyerId      String
+  buyer        Buyer      @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  enterpriseId String
+  enterprise   Enterprise @relation(fields: [enterpriseId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  note         String
+  createdAt    DateTime   @default(now())
+}
+
+// One row per login (device). The refresh token itself is never stored, only its SHA-256 hash.
+// Each refresh rotates the token; the previous hash is kept so a replayed old token can be detected.
+model Session {
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String    @unique
+  prevTokenHash String?   @unique
+  rotatedAt     DateTime?
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Append-only history of an order: who did what, when. Written in the same transaction as the change.
+model OrderEvent {
+  id         String         @id @default(uuid())
+  orderId    String
+  order      Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type       OrderEventType
+  fromStatus OrderStatus?
+  toStatus   OrderStatus?
+  actorId    String? // null = system / payment gateway
+  actor      User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// Platform audit trail for Super Admin. Deliberately no foreign keys: entries must outlive the users,
+// enterprises and records they describe, so names are stored as a snapshot at the time of the action.
+model ActivityLog {
+  id             String   @id @default(uuid())
+  action         String // "<area>.<what>", e.g. auth.login, products.create, orders.updateStatus
+  summary        String // human-readable sentence shown in the UI
+  actorId        String?
+  actorName      String?
+  actorEmail     String?
+  actorRole      Role?
+  enterpriseId   String?
+  enterpriseName String?
+  entityType     String?
+  entityId       String?
+  meta           Json? // small, whitelisted details only (never request bodies or passwords)
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([enterpriseId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+// In-app notification for one recipient. Pushed live over SSE when created; readAt marks it seen.
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  link      String? // in-app path to open, e.g. /orders?open=<id>
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+// A buyer asking to send back a completed order (one per order). The seller or enterprise approves
+// (order -> RETURNED, stock restored, payment refunded) or rejects with a reason.
+model ReturnRequest {
+  id             String       @id @default(uuid())
+  orderId        String       @unique
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reason         String
+  status         ReturnStatus @default(REQUESTED)
+  resolutionNote String?
+  requestedById  String
+  requestedBy    User         @relation("ReturnRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  resolvedById   String?
+  resolvedBy     User?        @relation("ReturnResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  resolvedAt     DateTime?
+
+  @@index([status])
+}
+
+// A buyer's rating of one purchased line (one review per order item, only after the order is completed).
+// productId is copied from the order item so product ratings can be aggregated without joins.
+model Review {
+  id          String    @id @default(uuid())
+  orderItemId String    @unique
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  buyerId     String
+  buyer       Buyer     @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  rating      Int // 1-5, also enforced by a CHECK constraint in the migration
+  comment     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([productId, createdAt])
+}

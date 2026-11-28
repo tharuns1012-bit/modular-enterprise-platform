@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-seed
+.env
+.local-db
+.claude/
+*.log
+/package-lock.json
