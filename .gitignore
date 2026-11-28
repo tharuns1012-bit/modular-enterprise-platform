@@ -6,4 +6,3 @@ dist-seed
 .claude/
 *.log
 /package-lock.json
-INTERVIEW_GUIDE.md
