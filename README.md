@@ -10,8 +10,8 @@ docker compose up --build
 ```
 
 Open **http://localhost:8080** (API docs: http://localhost:8080/api/docs). Three containers: `db` (PostgreSQL 16),
-`api` (NestJS; applies migrations on start and seeds the demo accounts **only when the database is empty**, so restarts
-never wipe data), `web` (nginx serving the React build and forwarding `/api`, with buffering off for live notifications).
+`api` (NestJS; applies migrations on start and, **only when the database is empty**, seeds the demo accounts and then
+adds the larger demo batch below, so every login in this README works; restarts never wipe data), `web` (nginx serving the React build and forwarding `/api`, with buffering off for live notifications).
 Optional overrides: copy `.env.example` to `.env` (JWT secret, port, PayU keys; set `COOKIE_SECURE=true` behind HTTPS).
 `docker compose down` stops it; add `-v` to also delete the database volume.
 
@@ -60,7 +60,7 @@ npm run test:e2e    # 128 end-to-end API tests against the running API (cleans u
 
 ### More demo data
 
-`npm run db:demo` (in `backend/`, with the API running) adds a realistic batch through the API, without touching existing data:
+With Docker this is added automatically (give it ~30 s after start-up). Running locally, `npm run db:demo` (in `backend/`, with the API running) adds a realistic batch through the API, without touching existing data:
 2 more enterprises (Globex Foods, Initech Services), 5 super admins, 5 enterprise admins, 5 sellers, 5 buyers, 16 products,
 7 carts (12 orders, one per seller) with payments, status changes and a cancellation, plus CRM notes. It refuses to run twice.
 All accounts use `password@123`, for example:
